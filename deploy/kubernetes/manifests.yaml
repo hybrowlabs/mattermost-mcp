@@ -1,0 +1,184 @@
+# Example hardened Kubernetes deployment for mattermost-mcp.
+# Replace mattermost.example.com, TLS secret name, and image reference before applying.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mattermost-mcp
+  namespace: mattermost
+  labels:
+    app: mattermost-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app: mattermost-mcp
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+              app.kubernetes.io/component: controller
+      ports:
+        - port: 8080
+          protocol: TCP
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              app: mattermost
+      ports:
+        - port: 8065
+          protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mattermost-mcp
+  namespace: mattermost
+  labels:
+    app: mattermost-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mattermost-mcp
+  template:
+    metadata:
+      labels:
+        app: mattermost-mcp
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          # Build and push from this repository's Dockerfile to your registry, then pin by digest:
+          #   docker build -t registry.example.com/mattermost-mcp:0.1.0 .
+          #   docker push registry.example.com/mattermost-mcp:0.1.0
+          image: registry.example.com/mattermost-mcp:0.1.0
+          env:
+            - name: MM_EXTERNAL_URL
+              value: "https://mattermost.example.com"
+            - name: MM_INTERNAL_URL
+              value: "http://mattermost.mattermost.svc.cluster.local:8065"
+            - name: MM_MCP_PUBLIC_URL
+              value: "https://mattermost.example.com"
+            - name: MM_MCP_BIND
+              value: "0.0.0.0"
+            - name: MM_MCP_PORT
+              value: "8080"
+            - name: MM_MCP_PATH
+              value: "/mcp"
+            - name: MM_MCP_READ_ONLY
+              value: "false"
+            - name: MM_MCP_TRACK_AI_GENERATED
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mattermost-mcp
+  namespace: mattermost
+  labels:
+    app: mattermost-mcp
+spec:
+  type: ClusterIP
+  selector:
+    app: mattermost-mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mattermost-mcp
+  namespace: mattermost
+  labels:
+    app: mattermost-mcp
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "256k"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/limit-rps: "15"
+    nginx.ingress.kubernetes.io/enable-access-log: "false"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - mattermost.example.com
+      secretName: mattermost-tls
+  rules:
+    - host: mattermost.example.com
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service:
+                name: mattermost-mcp
+                port:
+                  number: 8080
+          - path: /.well-known/oauth-protected-resource
+            pathType: Exact
+            backend:
+              service:
+                name: mattermost-mcp
+                port:
+                  number: 8080
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend:
+              service:
+                name: mattermost-mcp
+                port:
+                  number: 8080
