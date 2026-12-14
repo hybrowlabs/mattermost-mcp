@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mattermost-mcp"
+version = "0.1.0"
+description = "Open-source, per-user OAuth 2.0 Streamable-HTTP MCP server for Mattermost REST API v4"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [
+  { name = "Hybrowlabs" },
+]
+keywords = ["mattermost", "mcp", "model-context-protocol", "oauth2", "ai", "agents"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: System Administrators",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+mattermost-mcp = "mattermost_mcp.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/hybrowlabs/mattermost-mcp"
+Repository = "https://github.com/hybrowlabs/mattermost-mcp"
+Issues = "https://github.com/hybrowlabs/mattermost-mcp/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit and integration tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container image
+        run: docker build -t mattermost-mcp:ci .
+      - name: Smoke test container entrypoint and /healthz
+        run: |
+          set -euo pipefail
+          set +e
+          err_out="$(docker run --rm mattermost-mcp:ci 2>&1)"
+          rc=$?
+          set -e
+          test "$rc" -eq 2
+          echo "$err_out" | grep -q "MM_EXTERNAL_URL"
+
+          cid="$(docker run -d --rm \
+            --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            -p 127.0.0.1:18080:8080 \
+            -e MM_EXTERNAL_URL=https://mattermost.example.com \
+            mattermost-mcp:ci)"
+          trap 'docker stop --time=5 "$cid" >/dev/null 2>&1 || true' EXIT
+
+          for _ in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:18080/healthz | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:18080/.well-known/oauth-protected-resource/mcp | grep -q '"https://mattermost.example.com"'
+          docker stop --time=5 "$cid"
+          trap - EXIT
